@@ -1,6 +1,7 @@
 import functools
 import inspect
 import logging
+import time
 
 from homeassistant import config_entries, core
 
@@ -26,15 +27,74 @@ PLATFORMS = [
 ]
 
 
+try:  # pragma: no cover - depends on the installed pymodbus
+    from pymodbus.exceptions import ConnectionException as _PymodbusConnectionException
+except ImportError:  # pragma: no cover
+    _PymodbusConnectionException = OSError
+
+# Errors that mean the TCP/serial link itself is gone (e.g. the Sentio closed the socket).
+# OSError covers BrokenPipeError and ConnectionResetError.
+_LINK_ERRORS = (OSError, _PymodbusConnectionException)
+
+
+# After a failed reconnect, wait this long before trying again, so an unreachable Sentio does not
+# make every single register read block on a connect timeout.
+_RECONNECT_BACKOFF = 30.0
+_next_reconnect = 0.0
+
+
+def _reconnect(client) -> bool:
+    """Drop a dead Modbus link and open a fresh one. Returns True when connected again."""
+    global _next_reconnect
+    now = time.monotonic()
+    if now < _next_reconnect:
+        return False
+    if _try_reconnect(client):
+        _next_reconnect = 0.0
+        return True
+    _next_reconnect = now + _RECONNECT_BACKOFF
+    _LOGGER.warning(
+        "Wavin Sentio reconnect failed, next attempt in %.0f s", _RECONNECT_BACKOFF
+    )
+    return False
+
+
+def _try_reconnect(client) -> bool:
+    try:
+        client.close()
+    except Exception:  # noqa: BLE001  closing an already broken socket may fail; that is fine
+        pass
+    try:
+        return bool(client.connect())
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.debug("Wavin Sentio reconnect failed: %s", err)
+        return False
+
+
 def _slave_compat(orig, map_slave):
-    """Wrap a pymodbus client method: serialise access and map legacy ``slave=`` to ``device_id=``."""
+    """Wrap a pymodbus client method.
+
+    * serialise access (the sync client is not thread-safe),
+    * map legacy ``slave=`` to ``device_id=``,
+    * when the link is broken, reconnect once and retry the request, instead of failing every
+      request on a dead socket until Home Assistant is restarted.
+    """
 
     @functools.wraps(orig)
     def wrapper(self, *args, slave=None, **kwargs):
         if slave is not None:
             kwargs.setdefault("device_id" if map_slave else "slave", slave)
         with MODBUS_LOCK:
-            return orig(self, *args, **kwargs)
+            try:
+                return orig(self, *args, **kwargs)
+            except _LINK_ERRORS as err:
+                if time.monotonic() >= _next_reconnect:
+                    _LOGGER.warning("Wavin Sentio Modbus link lost (%s), reconnecting", err)
+                if not _reconnect(self):
+                    raise
+                result = orig(self, *args, **kwargs)
+                _LOGGER.info("Wavin Sentio Modbus link restored")
+                return result
 
     wrapper._wavin_slave_compat = True
     return wrapper

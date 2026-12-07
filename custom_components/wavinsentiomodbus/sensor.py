@@ -444,6 +444,14 @@ class WavinHCSourceTemperatureSensor(SensorEntity):
         return self._attr_native_value
     
 
+def _round_or_none(value, digits: int = 1):
+    """Round a reading, or return None when the read failed (value is None or not numeric)."""
+    try:
+        return round(float(value), digits)
+    except (TypeError, ValueError):
+        return None
+
+
 class WavinSentioRoomSensor(SensorEntity):
     """Representation of an Outdoor Temperature Sensor."""
 
@@ -485,12 +493,14 @@ class WavinSentioRoomSensor(SensorEntity):
         """Retrieve latest state."""
         temp_room = self._dataservice.get_room(self._roomcode)
         if temp_room is not None:
+            # A failed Modbus read leaves the value as None: report "unknown" instead of
+            # raising a TypeError on every poll.
             if self._sensorType == SentioSensorTypes.ROOM_HUMIDITY:
-                self._attr_native_value = round(float(temp_room.getRoomRelativeHumidity()), 1)
+                self._attr_native_value = _round_or_none(temp_room.getRoomRelativeHumidity())
             elif self._sensorType == SentioSensorTypes.ROOM_FLOORTEMP:
-                self._attr_native_value = round(temp_room.GetFloorTemp(), 1)
+                self._attr_native_value = _round_or_none(temp_room.GetFloorTemp())
             elif self._sensorType == SentioSensorTypes.ROOM_CALCULATED_DEWPOINT:
-                self._attr_native_value = round(temp_room.getRoomCalculatedDewPoint(), 1)
+                self._attr_native_value = _round_or_none(temp_room.getRoomCalculatedDewPoint())
             else:
                 _LOGGER.debug("Unsupported sensortype {0}".format(self._sensorType))
         self._native_value = self._attr_native_value
