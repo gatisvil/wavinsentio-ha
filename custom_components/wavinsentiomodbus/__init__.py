@@ -8,6 +8,7 @@ from homeassistant import config_entries, core
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady, Unauthorized
 
 from .const import DOMAIN
+from . import libfix  # noqa: F401  (patches library bugs on import)
 from .extras import MODBUS_LOCK, SentioExtras, register_devices
 
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_TYPE, CONF_SLAVE, Platform
@@ -24,6 +25,7 @@ PLATFORMS = [
     Platform.SWITCH,
     Platform.NUMBER,
     Platform.SELECT,
+    Platform.BUTTON,
 ]
 
 
@@ -165,7 +167,8 @@ async def async_setup_entry(
     # The CCU is the parent device of every room / circuit device: register them all up-front.
     rooms = {r.index: r.name for r in (api.getAvailableRooms() or [])}
     register_devices(
-        hass, entry, str(api.sentioData.serial_number), getattr(extras, "firmware", None), rooms, extras.objects
+        hass, entry, str(api.sentioData.serial_number), getattr(extras, "firmware", None), rooms, extras.objects,
+        list(extras.peripherals.values()), extras.hw_version,
     )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
