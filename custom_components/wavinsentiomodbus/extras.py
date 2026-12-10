@@ -52,7 +52,7 @@ BLOCKING_SOURCES = {
 }
 HC_MODE = {0: "Heating", 1: "Cooling"}
 MODBUS_MODE = {0: "Disabled", 1: "Read only", 2: "Read/write", 3: "Write with password"}
-BMS_OVERRIDE = {0: "Disabled", 1: "Heating", 2: "Cooling", 3: "External switch"}
+BMS_OVERRIDE = {0: "Automatic", 1: "Heating", 2: "Cooling", 3: "External switch"}
 LOAD_STATES = {0: "Not used", **HEATING_STATES}
 TANK_STATES = {0: "Off", 1: "Idle", 2: "Heating", 3: "Cleaning", 4: "Blocked heating", 5: "Blocked cleaning", 6: "Failure"}
 SOURCE_STATES = {1: "Idle", 2: "Heating prepare", 3: "Heating active", 4: "Heating terminate", 5: "Cooling prepare",
