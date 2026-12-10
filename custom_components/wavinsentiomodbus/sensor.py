@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from homeassistant.core import callback
 
 from .extras import ccu_device_info, room_device_info
-from .entity import ExtraSensor, get_extras
+from .entity import ExtraSensor, extra_entities
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_TYPE, CONF_SLAVE
 
 from homeassistant.const import (
@@ -224,9 +224,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     else:
         _LOGGER.debug("We have NO outdoor temperature sensor {0}".format(outdoor_temp))
 
-    extras = get_extras(hass)
-    if extras is not None:
-        entities.extend(ExtraSensor(extras, act) for act in extras.active_for("sensor"))
+    entities.extend(extra_entities(hass, "sensor", ExtraSensor))
 
     async_add_entities(entities)
 
