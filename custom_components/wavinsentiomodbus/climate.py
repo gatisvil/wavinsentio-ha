@@ -82,6 +82,13 @@ PRESET_MODES = {
 
 UPDATE_DELAY = timedelta(seconds=30)
 
+# Home Assistant 2026.12 moved climate temperatures to native_* members (the old ones stop working in
+# 2027.11); older versions only know the old names.
+_NATIVE = hasattr(ClimateEntity, "native_target_temperature")
+_ATTR_UNIT = "_attr_native_temperature_unit" if _NATIVE else "_attr_temperature_unit"
+_ATTR_TARGET = "_attr_native_target_temperature" if _NATIVE else "_attr_target_temperature"
+_ATTR_CURRENT = "_attr_native_current_temperature" if _NATIVE else "_attr_current_temperature"
+
 async def async_setup_entry(hass, entry, async_add_entities):
     rooms=None
 
@@ -194,7 +201,7 @@ class WavinSentioEntity(CoordinatorEntity, ClimateEntity):
         self._attr_max_temp = DEFAULT_MAX_TEMPERATURE
         self._attr_preset_modes = ["Manual", "Auto"]
         self._attr_precision = 0.1
-        self._attr_temperature_unit = UnitOfTemperature.CELSIUS
+        setattr(self, _ATTR_UNIT, UnitOfTemperature.CELSIUS)
 
         self._current_temperature = None
         self._current_humidity = None
@@ -266,9 +273,10 @@ class WavinSentioEntity(CoordinatorEntity, ClimateEntity):
             self._attr_current_humidity = int(temp_room.getRoomRelativeHumidity())
         self._current_humidity = getattr(self, "_attr_current_humidity", None)
 
-        self._attr_target_temperature = temp_room.getRoomSetpoint()
-        self._attr_current_temperature = temp_room.getRoomActualTemperature()
-        self._current_temperature = self._attr_current_temperature
+        target = temp_room.getRoomSetpoint()
+        setattr(self, _ATTR_TARGET, target)
+        self._current_temperature = temp_room.getRoomActualTemperature()
+        setattr(self, _ATTR_CURRENT, self._current_temperature)
 
         extras = self._dataservice.extras
         cooling_season = extras is not None and extras.get("hc_mode") == 1
@@ -289,7 +297,7 @@ class WavinSentioEntity(CoordinatorEntity, ClimateEntity):
 
         if temp_room.getRoomMode() == SentioRoomMode.SCHEDULE:
             self._hvac_mode = HVACMode.AUTO
-        elif (self._attr_target_temperature or 0) <= self._attr_min_temp:
+        elif (target or 0) <= self._attr_min_temp:
             self._hvac_mode = HVACMode.OFF
         else:
             self._hvac_mode = HVACMode.COOL if cooling_season else HVACMode.HEAT
