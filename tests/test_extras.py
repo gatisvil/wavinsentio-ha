@@ -84,7 +84,7 @@ async def test_full(hass):
     devs = dr.async_get(hass)
     names = sorted(d.name for d in devs.devices.values() if d.config_entries and entry.entry_id in d.config_entries)
     print("devices", names)
-    assert "RT-250 (Halle)" in names and "Virtuves sensors" in names and "EU-206-VFR (Sentio)" in names
+    assert "Halle RT-250" in names and "Virtuves sensors" in names and "EU-206-VFR" in names
     # error path: write rejected
     # refresh cycle with block reads; slot shift
     calls_before = len(fake.calls)
@@ -156,4 +156,32 @@ async def test_write_errors_and_probe_cost(hass):
     for _ in range(10):
         await extras.coordinator.async_refresh()
     print("transactions for 10 refreshes", len(fake.calls))
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_ufh_hours(hass, freezer):
+    fake = FakeSentio()
+    entry = await _setup(hass, fake)
+    extras = hass.data[DOMAIN].extras
+    serial = extras.serial
+    heat = ent(hass, f"{serial}_ufh_heating_time_0", "sensor")
+    floor = ent(hass, f"{serial}_ufh_floor_limited_time_0", "sensor")
+    st = hass.states.get(heat)
+    assert st.attributes["unit_of_measurement"] == "h" and st.attributes["state_class"] == "total_increasing"
+    assert float(st.state) == 0
+    # one hour heating -> 1 h; floor limit not active
+    freezer.tick(timedelta(hours=1))
+    await extras.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert abs(float(hass.states.get(heat).state) - 1) < 0.01
+    assert float(hass.states.get(floor).state) == 0
+    # heating stops, floor limit holds it back for 30 min
+    fake.ir[118] = 1
+    fake.ir[123] = 3
+    await extras.coordinator.async_refresh()
+    freezer.tick(timedelta(minutes=30))
+    await extras.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert abs(float(hass.states.get(heat).state) - 1) < 0.01
+    assert abs(float(hass.states.get(floor).state) - 0.5) < 0.01
     assert await hass.config_entries.async_unload(entry.entry_id)
