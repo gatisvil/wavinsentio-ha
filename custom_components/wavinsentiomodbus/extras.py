@@ -667,12 +667,34 @@ def register_devices(hass: HomeAssistant, entry: Any, serial: str, firmware: str
 
     for idx, name in rooms.items():
         child(f"{serial}_room_{idx}", name, "Sentio room")
+
+    def room_name(idx: int) -> str:
+        """The name Home Assistant shows for a room: the user's own name for its device, if any."""
+        dev = reg.async_get_device(identifiers={(DOMAIN, f"{serial}_room_{idx}")})
+        if dev is not None and (dev.name_by_user or dev.name):
+            return dev.name_by_user or dev.name
+        return rooms.get(idx, f"Room {idx + 1}")
+
     for key, name in objects.items():
         scope, idx = key.split(":")
         child(f"{serial}_{scope}_{idx}", name, OBJECT_SCOPES.get(scope, (0, 0, 0, scope.upper()))[3])
     for p in peripherals or []:
-        owner = "Sentio" if p.owner == 0 else rooms.get(p.owner - 1, f"Room {p.owner}")
-        child(f"{serial}_periph_{p.sn}", p.name or f"{p.type_name} ({owner})", p.type_name, serial_number=str(p.sn))
+        child(f"{serial}_periph_{p.sn}", peripheral_name(p, None if p.owner == 0 else room_name(p.owner - 1)),
+              p.type_name, serial_number=str(p.sn))
+
+
+def peripheral_name(p: Peripheral, room: str | None) -> str:
+    """A peripheral's device name: its room first, then its model, e.g. "1. Halle RT-250IR".
+
+    The CCU holds only the model as a peripheral's name, so without the room seven thermostats would all
+    be "RT-250". One that belongs to the CCU itself (outdoor sensor, extension module) keeps its own name.
+    The name follows the room at every setup, so a thermostat moved to another room is renamed too; a
+    name the user gave the device in Home Assistant always wins over it.
+    """
+    own = p.name or p.type_name
+    if not room:
+        return own
+    return own if own.startswith(room) else f"{room} {own}"
 
 
 def ccu_device_info(serial: str, fw: str | None = None, hw: str | None = None) -> dict[str, Any]:
