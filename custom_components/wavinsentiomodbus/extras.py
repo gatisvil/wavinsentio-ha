@@ -668,9 +668,18 @@ def register_devices(hass: HomeAssistant, entry: Any, serial: str, firmware: str
     for idx, name in rooms.items():
         child(f"{serial}_room_{idx}", name, "Sentio room")
 
+    # Looked up among this entry's own devices: async_get_device() is deprecated (identifiers are no
+    # longer unique across config entries) and goes away in Home Assistant 2027.8.
+    by_identifier = {
+        ident: dev
+        for dev in dr.async_entries_for_config_entry(reg, entry.entry_id)
+        for d, ident in dev.identifiers
+        if d == DOMAIN
+    }
+
     def room_name(idx: int) -> str:
         """The name Home Assistant shows for a room: the user's own name for its device, if any."""
-        dev = reg.async_get_device(identifiers={(DOMAIN, f"{serial}_room_{idx}")})
+        dev = by_identifier.get(f"{serial}_room_{idx}")
         if dev is not None and (dev.name_by_user or dev.name):
             return dev.name_by_user or dev.name
         return rooms.get(idx, f"Room {idx + 1}")
